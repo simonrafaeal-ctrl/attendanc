@@ -1,4 +1,4 @@
-<!doctype html>
+<<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
@@ -17,6 +17,8 @@ input{margin-top:6px;border:1px solid var(--line);background:transparent;color:i
 button{border:0;background:var(--brand);color:#fff;cursor:pointer}
 #msg{min-height:1.5em}
 [hidden]{display:none}
+#qr:not(:empty){background:#fff;padding:16px;margin:12px 0;width:max-content;max-width:100%;margin-inline:auto}
+#qr img,#qr canvas{max-width:100%}
 </style>
 </head>
 <body>
@@ -28,13 +30,23 @@ button{border:0;background:var(--brand);color:#fff;cursor:pointer}
     <button>تسجيل الدخول</button>
   </form>
   <p id="msg" role="status"></p>
+  <div id="teacher" hidden>
+    <button id="start">بدء المحاضرة</button>
+    <div id="qr"></div>
+  </div>
   <button id="out" hidden>تسجيل الخروج</button>
 </main>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/12.4.0/firebase-auth.js";
+
+import { getFirestore, collection, doc, addDoc, setDoc, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/12.4.0/firebase-firestore.js";
+
+const TEACHER_UID = "vphZPpKhwTTyRyPe29MkGfzIHb93";
 
 const firebaseConfig = {
   apiKey: "AIzaSyDlayEPL-nakaVX3Bt6X5CrSEGMW0gYJ6M",
@@ -45,7 +57,9 @@ const firebaseConfig = {
   appId: "1:863899400163:web:0c084027f46af4ec6dd2d6"
 };
 
-const auth = getAuth(initializeApp(firebaseConfig));
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
 const form = document.getElementById("form");
 const msg = document.getElementById("msg");
 const out = document.getElementById("out");
@@ -61,6 +75,45 @@ form.addEventListener("submit", async (e) => {
       : "لم يتم الدخول. تأكد من البريد وكلمة المرور";
   }
 });
+
+const teacher = document.getElementById("teacher");
+const start = document.getElementById("start");
+const qr = document.getElementById("qr");
+let timer;
+
+async function showCode(id) {
+  const token = crypto.randomUUID();
+  await setDoc(doc(db, "sessions", id, "private", "qr"), { token });
+  qr.innerHTML = "";
+  new QRCode(qr, { text: JSON.stringify({ s: id, t: token }), width: 240, height: 240 });
+}
+
+start.addEventListener("click", async () => {
+  start.disabled = true;
+  try {
+    const ref = await addDoc(collection(db, "sessions"), { createdAt: serverTimestamp(), open: true });
+    await showCode(ref.id);
+    timer = setInterval(() => showCode(ref.id).catch(() => msg.textContent = "تعذر تحديث الرمز"), 30000);
+    msg.textContent = "الرمز يتغير كل 30 ثانية";
+  } catch (err) {
+    start.disabled = false;
+    msg.textContent = "تعذر بدء المحاضرة. تأكد من نشر القواعد (Rules) ومن الإنترنت";
+  }
+});
+
+onAuthStateChanged(auth, (user) => {
+  clearInterval(timer);
+  qr.innerHTML = "";
+  start.disabled = false;
+  teacher.hidden = user?.uid !== TEACHER_UID;
+  form.hidden = !!user;
+  out.hidden = !user;
+  msg.textContent = user ? "أهلاً، " + user.email : "";
+});
+out.addEventListener("click", () => signOut(auth));
+</script>
+</body>
+</html>
 
 onAuthStateChanged(auth, (user) => {
   form.hidden = !!user;
