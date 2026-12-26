@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>نظام الحضور</title>
+<style>
+:root{--bg:#eef4f2;--card:#fff;--ink:#12312b;--brand:#0f6e5c;--line:#b9cec8;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1c19;--card:#152824;--ink:#e6f2ee;--brand:#2a9d84;--line:#35544c;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;background:var(--bg);color:var(--ink);font-family:system-ui,sans-serif}
+main{width:100%;max-width:360px;background:var(--card);padding:24px;border-radius:12px;border-top:6px solid var(--brand)}
+h1{margin:0 0 20px}
+label{display:block;margin-bottom:14px}
+input,button{width:100%;padding:12px;font:inherit;border-radius:8px}
+input{margin-top:6px;border:1px solid var(--line);background:transparent;color:inherit;direction:ltr}
+button{border:0;background:var(--brand);color:#fff;cursor:pointer}
+#msg{min-height:1.5em}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+  <h1>نظام الحضور</h1>
+  <form id="form">
+    <label>البريد الإلكتروني<input id="email" type="email" required autocomplete="username"></label>
+    <label>كلمة المرور<input id="password" type="password" required autocomplete="current-password"></label>
+    <button>تسجيل الدخول</button>
+  </form>
+  <p id="msg" role="status"></p>
+  <button id="out" hidden>تسجيل الخروج</button>
+</main>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut }
+  from "https://www.gstatic.com/firebasejs/12.4.0/firebase-auth.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDlayEPL-nakaVX3Bt6X5CrSEGMW0gYJ6M",
+  authDomain: "attendance-e5158.firebaseapp.com",
+  projectId: "attendance-e5158",
+  storageBucket: "attendance-e5158.firebasestorage.app",
+  messagingSenderId: "863899400163",
+  appId: "1:863899400163:web:0c084027f46af4ec6dd2d6"
+};
+
+const auth = getAuth(initializeApp(firebaseConfig));
+const form = document.getElementById("form");
+const msg = document.getElementById("msg");
+const out = document.getElementById("out");
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  msg.textContent = "جارٍ تسجيل الدخول...";
+  try {
+    await signInWithEmailAndPassword(auth, form.email.value, form.password.value);
+  } catch (err) {
+    msg.textContent = err.code === "auth/network-request-failed"
+      ? "تأكد من اتصال الإنترنت"
+      : "لم يتم الدخول. تأكد من البريد وكلمة المرور";
+  }
+});
+
+onAuthStateChanged(auth, (user) => {
+  form.hidden = !!user;
+  out.hidden = !user;
+  msg.textContent = user ? "أهلاً، " + user.email : "";
+});
+out.addEventListener("click", () => signOut(auth));
+</script>
+</body>
+</html>
