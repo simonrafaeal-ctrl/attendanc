@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>نظام الحضور</title>
+<style>
+:root{--bg:#eef4f2;--card:#fff;--ink:#12312b;--brand:#0f6e5c;--line:#b9cec8;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1c19;--card:#152824;--ink:#e6f2ee;--brand:#2a9d84;--line:#35544c;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;background:var(--bg);color:var(--ink);font-family:system-ui,sans-serif}
+main{width:100%;max-width:360px;background:var(--card);padding:24px;border-radius:12px;border-top:6px solid var(--brand)}
+h1{margin:0 0 20px}
+label{display:block;margin-bottom:14px}
+input,button{width:100%;padding:12px;font:inherit;border-radius:8px}
+input{margin-top:6px;border:1px solid var(--line);background:transparent;color:inherit;direction:ltr}
+button{border:0;background:var(--brand);color:#fff;cursor:pointer}
+#msg{min-height:1.5em}
+[hidden]{display:none}
+#qr:not(:empty){background:#fff;padding:16px;margin:12px 0;width:max-content;max-width:100%;margin-inline:auto}
+#cam{margin-bottom:12px}
+#out{margin-top:12px}
+#qr img,#qr canvas{max-width:100%}
+</style>
+</head>
+<body>
+<main>
+  <h1>نظام الحضور</h1>
+  <form id="form">
+    <label>البريد الإلكتروني<input id="email" type="email" required autocomplete="username"></label>
+    <label>كلمة المرور<input id="password" type="password" required autocomplete="current-password"></label>
+    <button>تسجيل الدخول</button>
+  </form>
+  <p id="msg" role="status"></p>
+  <div id="teacher" hidden>
+    <button id="start">بدء المحاضرة</button>
+    <div id="qr"></div>
+  </div>
+  <div id="student" hidden>
+    <button id="cam">مسح الرمز بالكاميرا</button>
+    <label>أو اختر صورة الرمز<input id="file" type="file" accept="image/*"></label>
+    <div id="reader"></div>
+  </div>
+  <button id="out" hidden>تسجيل الخروج</button>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut }
+  from "https://www.gstatic.com/firebasejs/12.4.0/firebase-auth.js";
+
+import { getFirestore, collection, doc, addDoc, setDoc, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/12.4.0/firebase-firestore.js";
+
+const TEACHER_UID = "vphZPpKhwTTyRyPe29MkGfzIHb93";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDlayEPL-nakaVX3Bt6X5CrSEGMW0gYJ6M",
+  authDomain: "attendance-e5158.firebaseapp.com",
+  projectId: "attendance-e5158",
+  storageBucket: "attendance-e5158.firebasestorage.app",
+  messagingSenderId: "863899400163",
+  appId: "1:863899400163:web:0c084027f46af4ec6dd2d6"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const form = document.getElementById("form");
+const msg = document.getElementById("msg");
+const out = document.getElementById("out");
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  msg.textContent = "جارٍ تسجيل الدخول...";
+  try {
+    await signInWithEmailAndPassword(auth, form.email.value, form.password.value);
+  } catch (err) {
+    msg.textContent = err.code === "auth/network-request-failed"
+      ? "تأكد من اتصال الإنترنت"
+      : "لم يتم الدخول. تأكد من البريد وكلمة المرور";
+  }
+});
+
+const teacher = document.getElementById("teacher");
+const start = document.getElementById("start");
+const qr = document.getElementById("qr");
+let timer;
+
+async function showCode(id) {
+  const token = crypto.randomUUID();
+  await setDoc(doc(db, "sessions", id, "private", "qr"), { token });
+  qr.innerHTML = "";
+  new QRCode(qr, { text: JSON.stringify({ s: id, t: token }), width: 240, height: 240 });
+}
+
+start.addEventListener("click", async () => {
+  start.disabled = true;
+  try {
+    const ref = await addDoc(collection(db, "sessions"), { createdAt: serverTimestamp(), open: true });
+    await showCode(ref.id);
+    timer = setInterval(() => showCode(ref.id).catch(() => msg.textContent = "تعذر تحديث الرمز"), 30000);
+    msg.textContent = "الرمز يتغير كل 30 ثانية";
+  } catch (err) {
+    start.disabled = false;
+    msg.textContent = "تعذر بدء المحاضرة. تأكد من نشر القواعد (Rules) ومن الإنترنت";
+  }
+});
+
+const student = document.getElementById("student");
+const cam = document.getElementById("cam");
+const file = document.getElementById("file");
+let scanner;
+
+async function stopCamera() {
+  if (scanner?.isScanning) await scanner.stop();
+}
+
+async function register(text) {
+  msg.textContent = "جارٍ تسجيل الحضور...";
+  try {
+    const { s, t } = JSON.parse(text);
+    const user = auth.currentUser;
+    await setDoc(doc(db, "sessions", s, "attendance", user.uid),
+      { email: user.email, token: t, at: serverTimestamp() });
+    msg.textContent = "تم تسجيل حضورك ✅";
+  } catch (err) {
+    msg.textContent = "لم يتم التسجيل: الرمز قديم أو غير صحيح، أو أنك مسجّل من قبل";
+  }
+}
+
+cam.addEventListener("click", async () => {
+  cam.disabled = true;
+  try {
+    await stopCamera();
+    scanner = new Html5Qrcode("reader");
+    let done = false;
+    await scanner.start({ facingMode: "environment" }, { fps: 10, qrbox: 220 }, async (text) => {
+      if (done) return;
+      done = true;
+      await stopCamera();
+      cam.disabled = false;
+      register(text);
+    });
+  } catch (err) {
+    cam.disabled = false;
+    msg.textContent = "تعذر تشغيل الكاميرا. اسمح للموقع باستخدامها";
+  }
+});
+
+file.addEventListener("change", async () => {
+  const image = file.files[0];
+  if (!image) return;
+  try {
+    await stopCamera();
+    cam.disabled = false;
+    scanner = new Html5Qrcode("reader");
+    await register(await scanner.scanFile(image, false));
+  } catch (err) {
+    msg.textContent = "لم أجد رمز QR في الصورة";
+  }
+  file.value = "";
+});
+
+onAuthStateChanged(auth, (user) => {
+  stopCamera();
+  cam.disabled = false;
+  student.hidden = !user || user.uid === TEACHER_UID;
+  clearInterval(timer);
+  qr.innerHTML = "";
+  start.disabled = false;
+  teacher.hidden = user?.uid !== TEACHER_UID;
+  form.hidden = !!user;
+  out.hidden = !user;
+  msg.textContent = user ? "أهلاً، " + user.email : "";
+});
+out.addEventListener("click", () => signOut(auth));
+</script>
+</body>
+</html>
